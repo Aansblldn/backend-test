@@ -1,0 +1,183 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── ENUMS ───
+
+enum UserRole {
+  TRAVELER
+  ORGANIZER
+  ADMIN
+}
+
+enum TripDifficulty {
+  EASY
+  MODERATE
+  HARD
+  EXTREME
+}
+
+enum BookingStatus {
+  PENDING_APPROVAL
+  READY_TO_PAY
+  PAID
+  CANCELLED
+  COMPLETED
+}
+
+enum NotificationType {
+  PAYMENT
+  APPROVAL
+  TRIP_UPDATE
+  BOOKING_CONFIRMED
+}
+
+// ─── MODELS ───
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  password      String
+  name          String
+  role          UserRole  @default(TRAVELER)
+  isVerified    Boolean   @default(false) @map("is_verified")
+  documents     Json?     // JSONB untuk link lisensi, KTP, dll
+  phone         String?
+  avatar        String?   // URL foto profil
+  
+  // Relations
+  organizedTrips Trip[]   @relation("OrganizerTrips")
+  bookings       Booking[]
+  reviews        Review[]
+  notifications  Notification[]
+  
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("users")
+}
+
+model Category {
+  id        String  @id @default(cuid())
+  name      String  @unique // Hiking, Paragliding, Trekking, dll
+  isExtreme Boolean @default(false) @map("is_extreme")
+  icon      String? // URL icon kategori
+  
+  // Relations
+  trips Trip[]
+  
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("categories")
+}
+
+model Trip {
+  id                String         @id @default(cuid())
+  categoryId        String         @map("category_id")
+  organizerId       String         @map("organizer_id")
+  title             String
+  slug              String         @unique
+  description       String?        @db.Text
+  price             Decimal        @db.Decimal(10, 2)
+  quotaMax          Int            @map("quota_max")
+  quotaLeft         Int            @map("quota_left")
+  difficulty        TripDifficulty @default(EASY)
+  requiresApproval  Boolean        @default(false) @map("requires_approval")
+  minLicenseLevel   String?        @map("min_license_level") // "Basic", "Advanced", "Expert"
+  startDate         DateTime       @map("start_date")
+  endDate           DateTime?      @map("end_date")
+  location          String?
+  meetingPoint      String?        @map("meeting_point")
+  itinerary         String?        @db.Text
+  includes          String[]       // Array string: ["Makan", "Transport", "Guide"]
+  excludes          String[]       // Array string
+  images            String[]       // Array URL foto
+  metadata          Json?          // JSONB fleksibel per jenis trip
+  isActive          Boolean        @default(true) @map("is_active")
+  
+  // Relations
+  category    Category   @relation(fields: [categoryId], references: [id])
+  organizer   User       @relation("OrganizerTrips", fields: [organizerId], references: [id])
+  bookings    Booking[]
+  reviews     Review[]
+  
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("trips")
+}
+
+model Booking {
+  id              String         @id @default(cuid())
+  userId          String         @map("user_id")
+  tripId          String         @map("trip_id")
+  quantity        Int            @default(1)
+  totalPrice      Decimal        @db.Decimal(10, 2) @map("total_price")
+  status          BookingStatus  @default(PENDING_APPROVAL)
+  participantData Json?          @map("participant_data") // NIK, lisensi per orang
+  
+  // Relations
+  user     User      @relation(fields: [userId], references: [id])
+  trip     Trip      @relation(fields: [tripId], references: [id])
+  payment  Payment?
+  
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("bookings")
+}
+
+model Payment {
+  id            String   @id @default(cuid())
+  bookingId     String   @unique @map("booking_id")
+  transactionId String?  @map("transaction_id") // ID dari Midtrans/Xendit
+  paymentType   String?  @map("payment_type") // "gopay", "bank_transfer", dll
+  grossAmount   Decimal  @db.Decimal(10, 2) @map("gross_amount")
+  snapToken     String?  @map("snap_token") // Token dari Midtrans Snap
+  status        String   @default("pending") // pending, success, failed, expired
+  
+  // Relations
+  booking Booking @relation(fields: [bookingId], references: [id])
+  
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("payments")
+}
+
+model Review {
+  id      String @id @default(cuid())
+  userId  String @map("user_id")
+  tripId  String @map("trip_id")
+  rating  Int    // 1-5
+  comment String? @db.Text
+  
+  // Relations
+  user User @relation(fields: [userId], references: [id])
+  trip Trip @relation(fields: [tripId], references: [id])
+  
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("reviews")
+}
+
+model Notification {
+  id      String           @id @default(cuid())
+  userId  String           @map("user_id")
+  message String
+  isRead  Boolean          @default(false) @map("is_read")
+  type    NotificationType @default(TRIP_UPDATE)
+  link    String?          // URL untuk redirect
+  
+  // Relations
+  user User @relation(fields: [userId], references: [id])
+  
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("notifications")
+}
